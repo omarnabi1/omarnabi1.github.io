@@ -1310,8 +1310,7 @@ button.gcard:hover { border-color: var(--ink); }
 
     <section class="t w4 contact" id="t-contact" aria-label="Contact">
       <div>
-        <span class="lbl" style="color:var(--bg);opacity:.6">Contact</span>
-        <h2 style="margin-top:8px">Got a tangled stack or an idea worth <em>building?</em></h2>
+        <h2>Got a tangled stack or an idea worth <em>building?</em></h2>
         <p>I reply within two business days.</p>
         <div class="mail"><code id="emailAddr">hello@omarnabi.com</code><button type="button" class="btn" data-copy>Copy email</button></div>
       </div>
@@ -1534,11 +1533,13 @@ button.gcard:hover { border-color: var(--ink); }
     else { var io = new IntersectionObserver(function (es) { if (es[0].isIntersecting) { io.disconnect(); print("vroom"); } }, { threshold: .4 }); io.observe(paper); }
   })();
 
-  /* Count-up */
+  /* Count-up: the final number is in the HTML. Animate from half of it for people only, clamped so it can never show a wrong value. */
+  var BOT = navigator.webdriver || /bot|crawl|spider|slurp|preview|headless|lighthouse/i.test(navigator.userAgent);
   document.querySelectorAll(".cnt").forEach(function (el) {
-    var n = +el.getAttribute("data-n"), done = false, year = n > 1900 && n < 2100;
-    if (!("IntersectionObserver" in window) || RM) return;
-    new IntersectionObserver(function (es) { if (!es[0].isIntersecting || done) return; done = true; var t0 = performance.now(), from = year ? 2001 : Math.round(n * .5); (function stp(now) { var k = Math.min(1, (now - t0) / 1000), v = Math.round(from + (n - from) * (1 - Math.pow(1 - k, 3))); el.textContent = year ? String(v) : v.toLocaleString("en-US"); if (k < 1) requestAnimationFrame(stp); })(t0); }, { threshold: .6 }).observe(el);
+    var n = +el.getAttribute("data-n"), done = false, year = n > 1900 && n < 2100, fmt = function (v) { return year ? String(v) : v.toLocaleString("en-US"); };
+    el.textContent = fmt(n); el.parentNode.setAttribute("aria-label", fmt(n) + (el.nextElementSibling ? el.nextElementSibling.textContent : ""));
+    if (!("IntersectionObserver" in window) || RM || BOT) return;
+    new IntersectionObserver(function (es) { if (!es[0].isIntersecting || done) return; done = true; var t0 = null, from = year ? 2001 : Math.round(n * .5); requestAnimationFrame(function stp(now) { if (t0 === null) t0 = now; var k = Math.max(0, Math.min(1, (now - t0) / 1000)), v = Math.round(from + (n - from) * (1 - Math.pow(1 - k, 3))); el.textContent = fmt(Math.max(Math.min(from, n), Math.min(Math.max(from, n), v))); if (k < 1) requestAnimationFrame(stp); else el.textContent = fmt(n); }); }, { threshold: .6 }).observe(el);
   });
 
   /* Copy email */
@@ -2088,6 +2089,8 @@ button.gcard:hover { border-color: var(--ink); }
     function br(p, o) { return (p - o) * (p - o); }
     function avg(a) { return a.reduce(function (s, x) { return s + x; }, 0) / a.length; }
     function f3(x) { return x.toFixed(3); }
+    /* Model rows stay off the board until these questions resolve; outcomes are illustrative until then. */
+    var SHOW_AI_ROWS = false;
     var MODELS = ["CR-AI", "Claude", "GPT", "Gemini"].map(function (n) { return { n: n, b: avg(Q.map(function (q) { return br(n === "CR-AI" ? q.ai : q.m[n], q.o); })) }; }), CRAI = MODELS[0].b;
     var best = store.get("crai-best"); if (best && (typeof best.brier !== "number" || !best.name)) best = null;
     var S = { scr: "intro", handle: (best && best.name) || "", i: 0, picks: [], cur: 50 }, gm = $("gm");
@@ -2132,7 +2135,7 @@ button.gcard:hover { border-color: var(--ink); }
     }
     function hit(side) { if (RM) return; var el = document.querySelector("#duel ." + side); if (!el) return; el.classList.remove("hit"); void el.offsetWidth; el.classList.add("hit"); }
     function render() { ({ intro: intro, q: question, r: reveal, s: summary })[S.scr](); duel(); var t = $("t-game").getBoundingClientRect().top; if (t < 0 && $("t-game").scrollIntoView) $("t-game").scrollIntoView({ block: "start", behavior: RM ? "auto" : "smooth" }); }
-    function rows() { var youIn = false, r = (REMOTE || HUM).map(function (h) { var y = !!(REMOTE && best && h.n.toLowerCase() === String(best.name).toLowerCase() && Math.abs(h.b - best.brier) < 1e-3); if (y) youIn = true; return { n: h.n, b: h.b, k: "h", you: y }; }); MODELS.forEach(function (m) { r.push({ n: m.n, b: m.b, k: "m", crai: m.n === "CR-AI" }); }); if (best && !youIn) r.push({ n: best.name, b: best.brier, k: "h", you: true }); return r.sort(function (a, b) { return a.b - b.b; }); }
+    function rows() { var youIn = false, r = (REMOTE || HUM).map(function (h) { var y = !!(REMOTE && best && h.n.toLowerCase() === String(best.name).toLowerCase() && Math.abs(h.b - best.brier) < 1e-3); if (y) youIn = true; return { n: h.n, b: h.b, k: "h", you: y }; }); if (SHOW_AI_ROWS) MODELS.forEach(function (m) { r.push({ n: m.n, b: m.b, k: "m", crai: m.n === "CR-AI" }); }); if (best && !youIn) r.push({ n: best.name, b: best.brier, k: "h", you: true }); return r.sort(function (a, b) { return a.b - b.b; }); }
     function fetchBoard() { if (!LIVE || !window.fetch) return; fetch("/api/leaderboard").then(function (x) { return x.json(); }).then(function (d) { if (d && d.rows) { REMOTE = d.rows; STAT = d; board(); var gn = $("gameNote"); if (gn) gn.textContent = "Live leaderboard. Outcomes are illustrative until these questions resolve. Add your name to join it."; } }).catch(function () {}); }
     function submit(picks) { if (!LIVE || !REMOTE || !window.fetch || !S.handle || S.handle === "you") return; fetch("/api/score", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: S.handle, picks: picks }) }).then(function (x) { return x.json(); }).then(function (d) { if (d && d.ok && d.rank) toast("You're #" + d.rank + " on the leaderboard", ""); fetchBoard(); }).catch(function () {}); }
     function board() {
